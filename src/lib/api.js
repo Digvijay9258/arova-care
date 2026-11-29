@@ -1,7 +1,9 @@
 import axios from "axios";
 
-const API_BASE_URL =
-  import.meta.env.VITE_API_BASE_URL || "http://127.0.0.1:8000/api";
+const API_BASE_URL = (
+  import.meta.env.VITE_API_BASE_URL ||
+  "http://127.0.0.1:8000/api"
+).replace(/\/+$/, "");
 
 const api = axios.create({
   baseURL: API_BASE_URL,
@@ -14,13 +16,11 @@ const api = axios.create({
 let isRefreshing = false;
 let refreshSubscribers = [];
 
-export const getAccessToken = () => {
-  return localStorage.getItem("arova_access_token");
-};
+export const getAccessToken = () =>
+  localStorage.getItem("arova_access_token");
 
-export const getRefreshToken = () => {
-  return localStorage.getItem("arova_refresh_token");
-};
+export const getRefreshToken = () =>
+  localStorage.getItem("arova_refresh_token");
 
 export const setAuthTokens = ({
   access,
@@ -50,9 +50,7 @@ export const clearAuthTokens = () => {
 export const getStoredUser = () => {
   const user = localStorage.getItem("arova_user");
 
-  if (!user) {
-    return null;
-  }
+  if (!user) return null;
 
   try {
     return JSON.parse(user);
@@ -76,10 +74,7 @@ const subscribeToRefresh = (callback) => {
 };
 
 const notifyRefreshSubscribers = (token) => {
-  refreshSubscribers.forEach((callback) => {
-    callback(token);
-  });
-
+  refreshSubscribers.forEach((callback) => callback(token));
   refreshSubscribers = [];
 };
 
@@ -92,9 +87,7 @@ const refreshAccessToken = async () => {
 
   const response = await axios.post(
     `${API_BASE_URL}/auth/refresh/`,
-    {
-      refresh,
-    },
+    { refresh },
     {
       headers: {
         "Content-Type": "application/json",
@@ -103,10 +96,7 @@ const refreshAccessToken = async () => {
     },
   );
 
-  const {
-    access,
-    session_id: sessionId,
-  } = response.data;
+  const { access, session_id: sessionId } = response.data;
 
   if (!access) {
     throw new Error("Refresh response did not contain an access token.");
@@ -120,11 +110,13 @@ const refreshAccessToken = async () => {
   return access;
 };
 
+// Attach access token to every API request.
 api.interceptors.request.use(
   (config) => {
     const token = getAccessToken();
 
     if (token) {
+      config.headers = config.headers || {};
       config.headers.Authorization = `Bearer ${token}`;
     }
 
@@ -133,24 +125,30 @@ api.interceptors.request.use(
   (error) => Promise.reject(error),
 );
 
+// Handle expired access tokens.
 api.interceptors.response.use(
   (response) => response,
 
   async (error) => {
     const originalRequest = error.config;
 
-    if (!error.response) {
+    if (!error.response || !originalRequest) {
       return Promise.reject(error);
     }
 
     const status = error.response.status;
+    const requestUrl = originalRequest.url || "";
+
+    const isAuthRequest =
+      requestUrl.includes("/auth/login/") ||
+      requestUrl.includes("/auth/register/") ||
+      requestUrl.includes("/auth/refresh/") ||
+      requestUrl.includes("/auth/logout/");
 
     if (
       status !== 401 ||
-      originalRequest?._retry ||
-      originalRequest?.url?.includes("/auth/login/") ||
-      originalRequest?.url?.includes("/auth/refresh/") ||
-      originalRequest?.url?.includes("/auth/logout/")
+      originalRequest._retry ||
+      isAuthRequest
     ) {
       return Promise.reject(error);
     }
@@ -165,7 +163,11 @@ api.interceptors.response.use(
             return;
           }
 
-          originalRequest.headers.Authorization = `Bearer ${newToken}`;
+          originalRequest.headers =
+            originalRequest.headers || {};
+
+          originalRequest.headers.Authorization =
+            `Bearer ${newToken}`;
 
           resolve(api(originalRequest));
         });
@@ -179,7 +181,11 @@ api.interceptors.response.use(
 
       notifyRefreshSubscribers(newAccessToken);
 
-      originalRequest.headers.Authorization = `Bearer ${newAccessToken}`;
+      originalRequest.headers =
+        originalRequest.headers || {};
+
+      originalRequest.headers.Authorization =
+        `Bearer ${newAccessToken}`;
 
       return api(originalRequest);
     } catch (refreshError) {
